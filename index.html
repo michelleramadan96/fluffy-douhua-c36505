@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#FFC72C" />
+<title>Never Bored — Truth or Dare</title>
+
+<!-- PWA setup -->
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Never Bored" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bagel+Fat+One&family=Special+Elite&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --yellow: #FFC72C;      /* background */
+    --card: #FFF3D0;        /* card background */
+    --coral: #F2542D;       /* truth label / heart / arrow button */
+    --ink: #1A1A1A;         /* outlines, text */
+    --lime: #9ACD32;        /* olives */
+    --olive-pit: #4A5A1F;   /* olive pit dot */
+    --tangerine: #FF8A00;   /* spritz liquid */
+    --cream: #FFF8E7;       /* legacy cream (start/choose screens) */
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+
+  body {
+    font-family: "Special Elite", "Courier New", Courier, monospace;
+    background-color: var(--yellow);
+    color: var(--ink);
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: env(safe-area-inset-top) 20px env(safe-area-inset-bottom);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* global textured background behind every screen */
+  #global-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+
+  /* one shared paper-grain layer over the ENTIRE app (bg + every illustration) */
+  #grain {
+    position: fixed; inset: 0; z-index: 15; pointer-events: none;
+    mix-blend-mode: multiply; opacity: 0.13;
+    background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncA type='linear' slope='0' intercept='1'/></feComponentTransfer></filter><rect width='220' height='220' filter='url(%23n)'/></svg>");
+    background-size: 220px 220px;
+  }
+
+  /* reusable skewed drop shadow (matches the question card's raking-light shadow) */
+  .shadow-stage { position: relative; display: inline-flex; }
+  .shadow-stage > .btn, .shadow-stage > * { position: relative; z-index: 1; }
+  .drop-shadow {
+    position: absolute;
+    inset: 0;
+    background: rgba(26, 26, 26, 0.24);
+    transform: translate(12px, 16px) skewX(-10deg);
+    filter: blur(6px);
+    z-index: 0;
+  }
+  .ds-circle { border-radius: 50%; }
+  .ds-rect { border-radius: 20px; }
+  .ds-card { border-radius: 18px; }
+
+  .brand {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 16px);
+    left: 0; right: 0;
+    z-index: 20;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--ink);
+    pointer-events: none;
+  }
+  .brand .dot { color: var(--coral); }
+
+  h1 {
+    font-family: "Anton", system-ui, sans-serif;
+    font-weight: 400;
+    font-size: clamp(2.6rem, 12vw, 4.2rem);
+    letter-spacing: 1px;
+    line-height: 0.92;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+
+  .screen {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 34px;
+    padding: 24px;
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.96);
+    transition: opacity 0.32s ease, transform 0.32s ease;
+  }
+  .screen.active { opacity: 1; pointer-events: auto; transform: scale(1); }
+
+  /* ---------- Splash / title screen ---------- */
+  #screen-start { padding: 0; gap: 0; }
+  #splash { width: 100%; height: 100%; display: block; }
+  #playBtn { cursor: pointer; }
+  #playBtn:active { transform: translateY(2px); }
+
+  /* ---------- Truth / Dare picker: mini playing cards ---------- */
+  .pick-grid { display: flex; flex-direction: column; gap: 28px; align-items: center; width: 100%; }
+  .pick-card {
+    position: relative;
+    z-index: 1;
+    background: var(--card);
+    border: 4px solid var(--ink);
+    border-radius: 18px;
+    width: min(80vw, 340px);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: transform 0.06s ease;
+  }
+  .pick-card:active { transform: translateY(2px); }
+  .pick-card .suit { width: 28px; height: 28px; top: 12px; left: 14px; }
+  .pick-card .rule { width: min(200px, 62%); height: 2px; background: var(--ink); }
+  .pick-text {
+    font-family: "Anton", system-ui, sans-serif;
+    font-weight: 400;
+    font-size: clamp(1.6rem, 7vw, 2.1rem);
+    letter-spacing: 5px;
+    text-transform: uppercase;
+    line-height: 1;
+    padding-left: 5px; /* balance trailing letter-spacing */
+  }
+  .pick-card.truth .pick-text { color: var(--coral); }
+  .pick-card.dare  .pick-text { color: var(--ink); }
+
+  .tagline { font-size: 1.05rem; color: var(--ink); opacity: 0.85; }
+
+  /* ---------- Spinner: martini glass ---------- */
+  .martini-wrap { width: min(92vw, 460px); display: flex; align-items: center; justify-content: center; }
+  .martini-svg { width: 100%; height: auto; display: block; overflow: visible; }
+  #pick { transform-box: view-box; transform-origin: 320px 250px; }
+  .spin-hint { font-family: "Special Elite", monospace; font-size: 1.15rem; min-height: 1.2em; margin-top: 10px; }
+
+  /* ==================================================================
+     PROMPT / QUESTION CARD SCREEN
+     ================================================================== */
+  #screen-prompt { gap: 0; }
+
+  .card-stage { position: relative; z-index: 2; display: flex; }
+
+  /* directional, skewed drop shadow (raking sunlight) */
+  .card-shadow {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    background: rgba(26, 26, 26, 0.25);
+    transform: translate(16px, 22px) skewX(-12deg) rotate(-2deg);
+    filter: blur(7px);
+    z-index: 0;
+  }
+
+  .card {
+    position: relative;
+    z-index: 1;
+    background: var(--card);
+    border: 4.5px solid var(--ink);
+    border-radius: 26px;
+    width: min(88vw, 420px);
+    height: min(80vh, 640px);
+    transform: rotate(-2deg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 26px;
+    animation: pop 0.3s ease;
+  }
+  @keyframes pop { from { transform: rotate(-2deg) scale(0.92); opacity: 0; } to { transform: rotate(-2deg) scale(1); opacity: 1; } }
+
+  /* corner suit icons */
+  .suit { position: absolute; width: 34px; height: 34px; }
+  .suit svg { width: 100%; height: 100%; display: block; }
+  .suit-tl { top: 16px; left: 18px; }
+  .suit-br { bottom: 16px; right: 18px; transform: rotate(180deg); }
+
+  /* category label with rules above/below */
+  .cat-label { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 30px; }
+  .cat-label .rule { width: min(240px, 66vw); height: 2px; background: var(--ink); }
+  .cat-text {
+    font-family: "Anton", system-ui, sans-serif;
+    font-weight: 400;
+    font-size: clamp(1.5rem, 6.4vw, 1.9rem);
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    color: var(--coral);
+    padding-left: 6px; /* balance the trailing letter-spacing */
+  }
+
+  /* question + buttons block, centered in the middle */
+  .center-block { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; width: 100%; position: relative; }
+
+  .q-wrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+  .watermark { position: absolute; width: 74%; max-width: 260px; opacity: 0.08; pointer-events: none; z-index: 0; }
+  .watermark svg { width: 100%; height: 100%; display: block; }
+  .prompt {
+    position: relative;
+    z-index: 1;
+    font-family: "Special Elite", "Courier New", Courier, monospace;
+    font-size: clamp(1.5rem, 6.4vw, 2.2rem);
+    line-height: 1.35;
+    color: var(--ink);
+  }
+
+  /* action buttons directly below the question */
+  .card-actions { display: flex; gap: 20px; justify-content: center; }
+  .round-btn {
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 2.5px solid var(--ink);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.06s ease;
+  }
+  .round-btn:active { transform: scale(0.92); }
+  .round-btn svg { width: 28px; height: 28px; display: block; }
+
+  .fade-swap { animation: fadeSwap 0.28s ease; }
+  @keyframes fadeSwap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+
+  <svg id="global-bg" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+
+  <div id="grain"></div>
+
+  <div class="brand">Never Bored<span class="dot">.</span></div>
+
+  <!-- SCREEN 1: SPLASH / TITLE -->
+  <section class="screen active" id="screen-start">
+    <svg id="splash" viewBox="0 0 620 900" preserveAspectRatio="xMidYMid meet" aria-label="Never Bored — Play"></svg>
+  </section>
+
+  <!-- SCREEN 2: SPINNING — martini glass -->
+  <section class="screen" id="screen-spin">
+    <div class="martini-wrap">
+      <svg class="martini-svg" viewBox="0 0 640 720" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <!-- ground shadow -->
+        <ellipse cx="320" cy="632" rx="120" ry="26" fill="#000000" opacity="0.15"/>
+        <!-- base (3-tone + variable-weight outline) -->
+        <ellipse cx="320" cy="605" rx="72" ry="20" fill="#EDE6C4"/>
+        <ellipse cx="300" cy="600" rx="40" ry="10" fill="#FFFCEC" opacity="0.7"/>
+        <ellipse cx="320" cy="605" rx="72" ry="20" fill="none" stroke="#1A1A1A" stroke-width="5"/>
+        <path d="M 392 605 A 72 20 0 0 1 300 624" fill="none" stroke="#1A1A1A" stroke-width="7.5" stroke-linecap="round"/>
+        <!-- stem (3-tone) -->
+        <polygon points="293,468 347,468 337,600 303,600" fill="#EDE6C4"/>
+        <polygon points="299,470 311,470 307,598 303,598" fill="#FFFCEC" opacity="0.6"/>
+        <polygon points="336,470 347,470 337,600 331,600" fill="#B9C489" opacity="0.7"/>
+        <polygon points="293,468 347,468 337,600 303,600" fill="none" stroke="#1A1A1A" stroke-width="5.5" stroke-linejoin="round"/>
+        <line x1="338" y1="470" x2="330" y2="598" stroke="#1A1A1A" stroke-width="7.5" stroke-linecap="round"/>
+        <!-- bowl cone (3-tone) -->
+        <path d="M 60 250 L 320 470 L 580 250 Z" fill="#C3CC82"/>
+        <defs><clipPath id="bowlc"><path d="M 60 250 L 320 470 L 580 250 Z"/></clipPath></defs>
+        <g clip-path="url(#bowlc)">
+          <path d="M 60 250 L 320 470 L 200 250 Z" fill="#D8E0A0"/>
+          <path d="M 410 250 L 320 470 L 580 250 Z" fill="#97A15C" opacity="0.6"/>
+        </g>
+        <path d="M 60 250 L 320 470 L 580 250 Z" fill="none" stroke="#1A1A1A" stroke-width="6" stroke-linejoin="round"/>
+        <path d="M 320 470 L 580 250" fill="none" stroke="#1A1A1A" stroke-width="8" stroke-linecap="round"/>
+        <!-- rim: outer band (3-tone + variable-weight outline) -->
+        <ellipse cx="320" cy="250" rx="260" ry="150" fill="#DCE3A8"/>
+        <defs><clipPath id="rimc"><ellipse cx="320" cy="250" rx="260" ry="150"/></clipPath></defs>
+        <g clip-path="url(#rimc)">
+          <ellipse cx="205" cy="178" rx="150" ry="92" fill="#EAF0C4"/>
+          <ellipse cx="425" cy="332" rx="180" ry="112" fill="#B9C489" opacity="0.55"/>
+        </g>
+        <ellipse cx="320" cy="250" rx="260" ry="150" fill="none" stroke="#1A1A1A" stroke-width="6"/>
+        <path d="M 560 322 A 260 150 0 0 1 205 397" fill="none" stroke="#1A1A1A" stroke-width="9" stroke-linecap="round"/>
+        <!-- rim: inner liquid surface (3-tone) -->
+        <ellipse cx="320" cy="244" rx="210" ry="121" fill="#F5F0D8"/>
+        <defs><clipPath id="innerc"><ellipse cx="320" cy="244" rx="210" ry="121"/></clipPath></defs>
+        <g clip-path="url(#innerc)">
+          <ellipse cx="225" cy="184" rx="122" ry="66" fill="#FFFCEC"/>
+          <ellipse cx="410" cy="312" rx="150" ry="86" fill="#DED6B0" opacity="0.6"/>
+        </g>
+        <ellipse cx="320" cy="244" rx="210" ry="121" fill="none" stroke="#1A1A1A" stroke-width="3"/>
+        <!-- single confident highlight arc, upper-left -->
+        <path d="M 150 216 Q 216 124 336 118" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" opacity="0.6"/>
+        <!-- sparkle flourishes (3-tone concave stars) -->
+        <path d="M 37.4 229.8 Q 40.9 248.3 59.4 251.8 Q 40.9 255.3 37.4 273.8 Q 33.9 255.3 15.4 251.8 Q 33.9 248.3 37.4 229.8 Z" fill="#000000" opacity="0.55"/>
+        <path d="M 36 228 Q 39.5 246.5 58 250 Q 39.5 253.5 36 272 Q 32.5 253.5 14 250 Q 32.5 246.5 36 228 Z" fill="#1A1A1A"/>
+        <path d="M 30.6 242.6 Q 32 250 39.4 251.4 Q 32 252.8 30.6 260.2 Q 29.2 252.8 21.8 251.4 Q 29.2 250 30.6 242.6 Z" fill="#6A6A6A"/>
+        <path d="M 601.4 355.8 Q 604 369.2 617.4 371.8 Q 604 374.4 601.4 387.8 Q 598.8 374.4 585.4 371.8 Q 598.8 369.2 601.4 355.8 Z" fill="#000000" opacity="0.55"/>
+        <path d="M 600 354 Q 602.6 367.4 616 370 Q 602.6 372.6 600 386 Q 597.4 372.6 584 370 Q 597.4 367.4 600 354 Z" fill="#1A1A1A"/>
+
+        <!-- rotating olive pick (pivots at rim center 320,250) -->
+        <g id="pick">
+          <line x1="320" y1="250" x2="606" y2="250" stroke="#B8B8B8" stroke-width="5" stroke-linecap="round"/>
+          <line x1="320" y1="252" x2="600" y2="252" stroke="#8A8A8A" stroke-width="2.5" stroke-linecap="round"/>
+          <!-- olive at ~50% out (3-tone) -->
+          <g transform="translate(463 250) rotate(6) scale(0.9)">
+            <defs><clipPath id="olc1"><ellipse cx="0" cy="0" rx="32" ry="40"/></clipPath></defs>
+            <ellipse cx="0" cy="0" rx="32" ry="40" fill="#8FA84E"/>
+            <g clip-path="url(#olc1)">
+              <ellipse cx="-10" cy="-14" rx="19" ry="19" fill="#C6DA8C"/>
+              <ellipse cx="13" cy="18" rx="23" ry="26" fill="#5E7132" opacity="0.6"/>
+            </g>
+            <ellipse cx="0" cy="0" rx="32" ry="40" fill="none" stroke="#1A1A1A" stroke-width="4"/>
+            <path d="M 26 -23 A 32 40 0 0 1 5 39" fill="none" stroke="#1A1A1A" stroke-width="6" stroke-linecap="round"/>
+            <ellipse cx="1" cy="-2" rx="11" ry="12" fill="#C1392B" stroke="#1A1A1A" stroke-width="2.5"/>
+            <ellipse cx="-2" cy="-6" rx="5" ry="5" fill="#E4614E"/>
+          </g>
+          <!-- olive at ~86% out (3-tone) -->
+          <g transform="translate(566 250) rotate(-5) scale(0.85)">
+            <defs><clipPath id="olc2"><ellipse cx="0" cy="0" rx="32" ry="40"/></clipPath></defs>
+            <ellipse cx="0" cy="0" rx="32" ry="40" fill="#8FA84E"/>
+            <g clip-path="url(#olc2)">
+              <ellipse cx="-10" cy="-14" rx="19" ry="19" fill="#C6DA8C"/>
+              <ellipse cx="13" cy="18" rx="23" ry="26" fill="#5E7132" opacity="0.6"/>
+            </g>
+            <ellipse cx="0" cy="0" rx="32" ry="40" fill="none" stroke="#1A1A1A" stroke-width="4"/>
+            <path d="M 26 -23 A 32 40 0 0 1 5 39" fill="none" stroke="#1A1A1A" stroke-width="6" stroke-linecap="round"/>
+            <ellipse cx="1" cy="-2" rx="11" ry="12" fill="#C1392B" stroke="#1A1A1A" stroke-width="2.5"/>
+            <ellipse cx="-2" cy="-6" rx="5" ry="5" fill="#E4614E"/>
+          </g>
+          <!-- center pivot -->
+          <circle cx="320" cy="250" r="8" fill="#D8D8D8" stroke="#1A1A1A" stroke-width="3"/>
+        </g>
+      </svg>
+    </div>
+    <p class="spin-hint" id="spinHint">Spinning…</p>
+  </section>
+
+  <!-- SCREEN 3: CHOOSE -->
+  <section class="screen" id="screen-choose">
+    <h1 style="font-size:clamp(1.8rem,8vw,2.6rem)">Your turn!</h1>
+    <p class="tagline">Pick your poison</p>
+    <div class="pick-grid">
+      <div class="shadow-stage">
+        <div class="drop-shadow ds-card"></div>
+        <div class="pick-card truth" data-cat="truth">
+          <span class="suit" id="suitTruth"></span>
+          <span class="rule"></span>
+          <span class="pick-text">Truth</span>
+          <span class="rule"></span>
+        </div>
+      </div>
+      <div class="shadow-stage">
+        <div class="drop-shadow ds-card"></div>
+        <div class="pick-card dare" data-cat="dare">
+          <span class="suit" id="suitDare"></span>
+          <span class="rule"></span>
+          <span class="pick-text">Dare</span>
+          <span class="rule"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREEN 4: PROMPT / QUESTION CARD -->
+  <section class="screen" id="screen-prompt">
+    <div class="card-stage">
+      <div class="card-shadow"></div>
+      <div class="card" id="card">
+        <span class="suit suit-tl" id="suitTL"></span>
+        <span class="suit suit-br" id="suitBR"></span>
+
+        <div class="cat-label">
+          <span class="rule"></span>
+          <span class="cat-text" id="promptLabel">TRUTH</span>
+          <span class="rule"></span>
+        </div>
+
+        <div class="center-block">
+          <div class="q-wrap">
+            <div class="watermark" id="watermark"></div>
+            <p class="prompt" id="promptText"></p>
+          </div>
+          <div class="card-actions">
+            <button class="round-btn" id="refreshBtn" aria-label="New question">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#1A1A1A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="21 4 21 9 16 9"></polyline>
+                <path d="M19.4 14a8 8 0 1 1-1.9-8.3L21 9"></path>
+              </svg>
+            </button>
+            <button class="round-btn" id="nextBtn" aria-label="Next player">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#F2542D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="12" x2="19" y2="12"></line>
+                <polyline points="13 6 19 12 13 18"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+<script>
+const TRUTHS = [
+  "Story of when you felt most proud of yourself",
+  "Who was the last person you searched on Instagram",
+  "Dream job when you were a kid",
+  "What was your favorite moment in the past year",
+  "Were you popular in high school?",
+  "What is your favorite physical quality about yourself",
+  "What is your favorite non-physical quality about yourself",
+  "If you could be an animal, which animal would you be?",
+  "Describe your perfect day",
+  "If you were gifted a million dollars and couldn't invest any of it, what would you do?",
+  "If you were to be someone's roommate, what would you warn them about?",
+  "Tits or ass / abs or arms?",
+  "You have a month to do whatever you want — what would you do?",
+  "If you were going to live a completely different life (no overlap with your current), what would it be?",
+  "What sexual activity do you consider off limits?",
+  "Would you have a threesome (and have you)?",
+  "What are your pet peeves?",
+  "One physical and one non-physical turn off",
+  "One physical and one non-physical turn on",
+  "What would you be better at than everyone you know?",
+  "Share a hot take",
+  "Something your parents did that you hated but now like",
+  "What are you most afraid of?",
+  "Have you ever been walked in on masturbating or having sex?",
+  "On your best, hottest, rizziest day, which celeb could you realistically pull?",
+  "Worst thing you've ever done / least proud moment?",
+  "Have you ever been in love? If yes, how many times?",
+  "Story of your first kiss",
+  "What's the pettiest reason you've ever ended a friendship or relationship?",
+  "What's a lie you've told that you never got caught for?",
+  "Who in this room would you trade lives with for a day?",
+  "What's the most embarrassing thing in your search history?",
+  "What's a rule you always break?",
+  "What's your most controversial opinion about dating?",
+  "What's the last thing you cried about?",
+  "If you had to marry someone in this room, who and why?",
+  "What's a secret talent no one knows about?",
+  "What's the worst gift you've ever received (and who gave it)?",
+  "What app do you spend the most time on and why?",
+  "What's something you pretend to like but actually hate?",
+  "Who was your most embarrassing celebrity crush growing up?",
+  "What's the most trouble you ever got in as a kid?",
+  "What's a green flag you look for that most people overlook?",
+  "What's the weirdest thing you've Googled this week?",
+  "If everyone in this room could hear your inner monologue for a day, what's the worst thing they'd hear?",
+  "What's your most irrational fear?",
+  "What's the last thing you lied about to someone in this room?",
+  "Who do you think has a crush on someone here (no judgment)?",
+  "What's something you've never told your parents?",
+  "What's the most awkward date you've ever been on?",
+  "If you could swap lives with anyone here for a week, who would it be?",
+  "What's a habit you have that you're a little embarrassed by?",
+  "What's the boldest thing you've ever done to get someone's attention?",
+  "What's your toxic trait?",
+  "What's something you judged someone for that you now do yourself?",
+  "What's the last white lie you told?",
+  "What's a compliment you've never told someone but should?",
+  "What's your most used emoji and why?",
+  "Who's the last person you stalked on social media and why?",
+  "What's the most spontaneous thing you've ever done?"
+];
+
+const DARES = [
+  "Text someone's mom a picture of the two of you",
+  "Karaoke — song of your choice",
+  "Close your eyes; the group grabs a spice from the kitchen and gives your mouth a little shake",
+  "Never Have I Ever (5 rounds)",
+  "Microwaved half shot of choice",
+  "One sip of every drink at the table, mixed together",
+  "Drink every time you say the word \"you\" for the next round",
+  "Text or shot",
+  "Say something that no one in the room knows about you",
+  "60 second hot seat — answer anything the group asks",
+  "Read your last text containing the word \"sex\"",
+  "Post or shot",
+  "Prank call someone in your contacts",
+  "Only speak in whale noises for the next 5 minutes",
+  "Read your last phone note out loud",
+  "Let the group judge your Instagram feed or TikTok explore page",
+  "Give someone in the group a foot massage",
+  "Wall twerk",
+  "Don't say anyone's name for a full round",
+  "60 second photo shoot — group directs the poses",
+  "Play your favorite song and everyone has to dance for 30 seconds",
+  "Give someone in the group your most genuine compliment",
+  "Give someone in the group a piece of unsolicited advice",
+  "Someone else makes any mixture in the kitchen for you to eat or drink",
+  "Dare of the group's choice",
+  "Let someone else post an Instagram story from your account (they show you before it goes up)",
+  "Do your best impression of someone in the room until they guess who",
+  "Speak in an accent for the next 3 rounds",
+  "Let the group pick your profile picture for the next 24 hours",
+  "Do 20 jumping jacks while listing every ex you can remember",
+  "Attempt a cartwheel (or your best effort at one)",
+  "Show the group the most recent photo in your camera roll",
+  "Freestyle rap for 30 seconds on a topic the group picks",
+  "Let someone draw a temporary tattoo on you with a pen",
+  "Call the 5th contact in your phone and sing them happy birthday",
+  "Do your best celebrity impression for 30 seconds",
+  "Let the group scroll your camera roll for 10 seconds (no deleting first)",
+  "Recreate your most awkward childhood photo pose",
+  "Speak only in questions for the next round",
+  "Send a voice memo of you singing to the last person you texted",
+  "Do an interpretive dance of how your week has gone",
+  "Let someone else pick your drink order for the rest of the night",
+  "Try to lick your elbow (yes, actually try)",
+  "Do your impression of everyone else in the room, one at a time",
+  "Let the group rename your phone's default reminder voice/alarm label",
+  "Balance a spoon on your nose for 30 seconds",
+  "Give a 30-second toast to the group, on the spot",
+  "Do a dramatic reading of your last text conversation",
+  "Let someone in the group style your hair however they want for the rest of the game",
+  "Act out a movie scene the group picks",
+  "Show your best \"mirror selfie\" pose, no explanation",
+  "Text a crush (or your last match) something the group writes for you",
+  "Do your best fashion show walk across the room",
+  "Let the group draw on your face with washable marker (closed eyes)",
+  "Speak in slow motion for the next round",
+  "Do 10 pushups or take a shot",
+  "Let the group pick a new nickname for you for the rest of the night",
+  "Reenact how you'd propose to your celebrity crush",
+  "Show the last meme you saved to your camera roll",
+  "Let someone read your horoscope out loud and you have to act it out"
+];
+
+// ---------- Suit icons ----------
+// 3-tone suit icons (base / highlight patch / shadow patch) with inked, variable-weight outline
+const HEART = c => {
+  const id = uid();
+  const isInk = c === SC.ink;
+  const hiC = isInk ? '#4A4A4A' : SC.coralHi;
+  const shC = isInk ? '#000000' : SC.coralSh;
+  const d = "M16 28.5C16 28.5 3 20.2 3 11.2 3 6.7 6.4 3.5 10.3 3.5 12.8 3.5 14.9 4.9 16 6.9 17.1 4.9 19.2 3.5 21.7 3.5 25.6 3.5 29 6.7 29 11.2 29 20.2 16 28.5 16 28.5Z";
+  return `<svg viewBox="0 0 32 32">
+    <defs><clipPath id="${id}"><path d="${d}"/></clipPath></defs>
+    <path d="${d}" fill="${c}"/>
+    <g clip-path="url(#${id})">
+      <ellipse cx="10" cy="10" rx="7" ry="6" fill="${hiC}"/>
+      <ellipse cx="22" cy="20" rx="11" ry="10" fill="${shC}" opacity="0.5"/>
+    </g>
+    <path d="${d}" fill="none" stroke="${SC.ink}" stroke-width="1.5"/>
+    <path d="M29 11.2C29 20.2 16 28.5 16 28.5" fill="none" stroke="${SC.ink}" stroke-width="2.6" stroke-linecap="round"/>
+  </svg>`;
+};
+const SPADE = c => {
+  const id = uid();
+  const isInk = c === SC.ink;
+  const hiC = isInk ? '#4A4A4A' : SC.coralHi;
+  const shC = isInk ? '#000000' : SC.coralSh;
+  const d = "M16 3C16 3 4.5 12.5 4.5 19.5 4.5 23 7.2 25.2 10.2 25.2 12 25.2 13.6 24.3 14.5 22.9 14.3 26.3 12.8 28.4 10.6 29.5L21.4 29.5C19.2 28.4 17.7 26.3 17.5 22.9 18.4 24.3 20 25.2 21.8 25.2 24.8 25.2 27.5 23 27.5 19.5 27.5 12.5 16 3 16 3Z";
+  return `<svg viewBox="0 0 32 32">
+    <defs><clipPath id="${id}"><path d="${d}"/></clipPath></defs>
+    <path d="${d}" fill="${c}"/>
+    <g clip-path="url(#${id})">
+      <ellipse cx="11" cy="12" rx="6" ry="7" fill="${hiC}"/>
+      <ellipse cx="22" cy="20" rx="9" ry="9" fill="${shC}" opacity="0.5"/>
+    </g>
+    <path d="${d}" fill="none" stroke="${SC.ink}" stroke-width="1.5"/>
+    <path d="M27.5 19.5C27.5 23 24.8 25.2 21.8 25.2" fill="none" stroke="${SC.ink}" stroke-width="2.4" stroke-linecap="round"/>
+  </svg>`;
+};
+
+// ---------- Background builder ----------
+function buildBackground() {
+  const W = 400, H = 800;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const parts = [];
+
+  // woven-linen: ~15 gently waving vertical lines (roughly half the previous count)
+  const LINES = 15, step = W / LINES;
+  for (let i = 0; i < LINES; i++) {
+    const baseX = (i + 0.5) * step;
+    const amp = rnd(4, 8);
+    const wl = rnd(110, 180);
+    const phase = rnd(0, Math.PI * 2);
+    let d = `M ${(baseX + amp * Math.sin(phase)).toFixed(1)} 0`;
+    for (let y = 20; y <= H; y += 20) {
+      const x = baseX + amp * Math.sin(y / wl + phase);
+      d += ` L ${x.toFixed(1)} ${y}`;
+    }
+    parts.push(`<path d="${d}" fill="none" stroke="#FFB000" stroke-width="3" opacity="0.4"/>`);
+  }
+
+  // fabric crinkle: 18 soft black ellipses (opacity 0.03–0.07, ~60–160px)
+  for (let i = 0; i < 18; i++) {
+    const cx = rnd(0, W), cy = rnd(0, H);
+    const rx = rnd(45, 120), ry = rnd(40, 100);
+    const op = rnd(0.03, 0.07).toFixed(3);
+    const rot = rnd(-40, 40).toFixed(0);
+    parts.push(`<ellipse cx="${cx.toFixed(0)}" cy="${cy.toFixed(0)}" rx="${rx.toFixed(0)}" ry="${ry.toFixed(0)}" fill="#1A1A1A" opacity="${op}" transform="rotate(${rot} ${cx.toFixed(0)} ${cy.toFixed(0)})"/>`);
+  }
+
+  document.getElementById('global-bg').innerHTML = parts.join('');
+}
+
+// ---------- Screens ----------
+const screens = {
+  start:  document.getElementById('screen-start'),
+  spin:   document.getElementById('screen-spin'),
+  choose: document.getElementById('screen-choose'),
+  prompt: document.getElementById('screen-prompt'),
+};
+function show(name) {
+  Object.values(screens).forEach(s => s.classList.remove('active'));
+  screens[name].classList.add('active');
+}
+
+// ---------- Spin logic ----------
+const pick = document.getElementById('pick');
+const spinHint = document.getElementById('spinHint');
+let currentRotation = 0;
+let spinning = false;
+
+function spin() {
+  if (spinning) return;
+  spinning = true;
+  show('spin');
+  spinHint.textContent = 'Spinning…';
+  const turns = 4 + Math.floor(Math.random() * 4);
+  const landing = Math.floor(Math.random() * 360);
+  currentRotation += turns * 360 + landing;
+  pick.style.transition = 'transform 3.1s cubic-bezier(0.15, 0.85, 0.2, 1)';
+  pick.style.transform = `rotate(${currentRotation}deg)`;
+}
+pick.addEventListener('transitionend', () => {
+  if (!spinning) return;
+  spinning = false;
+  spinHint.textContent = "It's pointing at you! 😏";
+  setTimeout(() => show('choose'), 850);
+});
+// splash is built + wired at the end of the script (after helpers are defined)
+
+// ---------- Prompt / card logic ----------
+const promptLabel = document.getElementById('promptLabel');
+const promptText  = document.getElementById('promptText');
+const suitTL = document.getElementById('suitTL');
+const suitBR = document.getElementById('suitBR');
+const watermark = document.getElementById('watermark');
+
+let currentCat = 'truth';
+let currentQuestion = null;
+
+function pickQuestion(cat) {
+  const list = cat === 'truth' ? TRUTHS : DARES;
+  const index = Math.floor(Math.random() * list.length);
+  return { questionId: `${cat}-${index}`, type: cat, index, text: list[index] };
+}
+
+function renderCard() {
+  const cat = currentCat;
+  const isTruth = cat === 'truth';
+  const suitColor = isTruth ? '#F2542D' : '#1A1A1A';
+
+  promptLabel.textContent = isTruth ? 'TRUTH' : 'DARE';
+  promptLabel.style.color = suitColor;
+
+  const suitSvg = isTruth ? HEART(suitColor) : SPADE(suitColor);
+  suitTL.innerHTML = suitSvg;
+  suitBR.innerHTML = suitSvg;
+  watermark.innerHTML = suitSvg;
+
+  promptText.textContent = currentQuestion.text;
+  promptText.classList.remove('fade-swap');
+  void promptText.offsetWidth;
+  promptText.classList.add('fade-swap');
+}
+
+function loadPrompt(cat) {
+  currentCat = cat;
+  currentQuestion = pickQuestion(cat);
+  renderCard();
+}
+
+// analytics signal store (offline, localStorage) — { questionId, skipped|played, timestamp }
+function logSignal(kind) {
+  if (!currentQuestion) return;
+  const entry = { questionId: currentQuestion.questionId, type: currentQuestion.type, timestamp: new Date().toISOString() };
+  entry[kind] = true;
+  const KEY = 'nb_signals';
+  let arr = [];
+  try { arr = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { arr = []; }
+  arr.push(entry);
+  try { localStorage.setItem(KEY, JSON.stringify(arr)); } catch (e) { /* storage unavailable */ }
+}
+
+document.querySelectorAll('[data-cat]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    loadPrompt(btn.dataset.cat);
+    show('prompt');
+  });
+});
+
+// LEFT: reshuffle a new question of the SAME type (logs current as skipped)
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  logSignal('skipped');
+  currentQuestion = pickQuestion(currentCat);
+  renderCard();
+});
+
+// RIGHT: question played → next player's turn (back to the martini spinner, spins again)
+document.getElementById('nextBtn').addEventListener('click', () => {
+  logSignal('played');
+  spin();
+});
+
+// ==================================================================
+// SPLASH / TITLE SCREEN illustration (brand "Citrus Pop" palette)
+// ==================================================================
+// shared tonal palette — every material has base / highlight / shadow
+const SC = {
+  bg: '#FFF3D0', ink: '#1A1A1A',
+  coral: '#F2542D', coralHi: '#FF9166', coralSh: '#B23A14',
+  tang: '#FF8A00', tangHi: '#FFBE5C', tangSh: '#C1650A',
+  olive: '#8FA84E', oliveHi: '#C6DA8C', oliveSh: '#5E7132',
+  lime: '#9ACD32', limeHi: '#C4E56A', limeSh: '#6E9A1E',
+  cream: '#FFF8E7', creamHi: '#FFFDF4', creamSh: '#E4D2A0',
+  red: '#C1392B', redHi: '#E4614E', redSh: '#8E241A',
+  pit: '#4A5A1F', hi: '#C9DA92',
+  ray1: '#FF8A00', ray2: '#FFD98A', ray3: '#E86A10'
+};
+
+// unique id generator (for per-instance clip paths on 3-tone shapes)
+let _uid = 0;
+const uid = () => 'u' + (++_uid);
+
+function sparkle(cx, cy, r, color) {
+  const k = r * 0.16;
+  const star = (ox, oy, rr) => `M ${cx + ox} ${cy + oy - rr} Q ${cx + ox + k} ${cy + oy - k} ${cx + ox + rr} ${cy + oy} Q ${cx + ox + k} ${cy + oy + k} ${cx + ox} ${cy + oy + rr} Q ${cx + ox - k} ${cy + oy + k} ${cx + ox - rr} ${cy + oy} Q ${cx + ox - k} ${cy + oy - k} ${cx + ox} ${cy + oy - rr} Z`;
+  const dark = color === SC.ink ? '#000000' : SC.coralSh;
+  const light = color === SC.ink ? '#6A6A6A' : SC.coralHi;
+  return `<path d="${star(1.4, 1.8, r)}" fill="${dark}" opacity="0.55"/>`      // shadow patch
+       + `<path d="${star(0, 0, r)}" fill="${color}"/>`                        // base
+       + `<path d="${star(-r * 0.2, -r * 0.2, r * 0.42)}" fill="${light}"/>`;  // highlight glint
+}
+function limeStar(cx, cy, r) {
+  let sh = '', base = '';
+  for (let a = 0; a < 6; a++) {
+    const ang = a * Math.PI / 3;
+    const x = (cx + r * Math.cos(ang)).toFixed(1), y = (cy + r * Math.sin(ang)).toFixed(1);
+    sh += `<line x1="${cx + 1.2}" y1="${cy + 1.6}" x2="${(+x + 1.2).toFixed(1)}" y2="${(+y + 1.6).toFixed(1)}" stroke="${SC.limeSh}" stroke-width="4" stroke-linecap="round"/>`;
+    base += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${SC.lime}" stroke-width="3.5" stroke-linecap="round"/>`;
+  }
+  return sh + base + `<circle cx="${cx}" cy="${cy}" r="${(r * 0.17).toFixed(1)}" fill="${SC.limeHi}"/>`;
+}
+function squiggle(cx, cy, sc) {
+  return `<g transform="translate(${cx} ${cy}) scale(${sc})"><path d="M0 0 q 15 12 0 26 q -15 14 0 28 q 15 12 0 26" fill="none" stroke="${SC.lime}" stroke-width="4" stroke-linecap="round"/></g>`;
+}
+// shared 3-tone olive body at origin (base / highlight / shadow + variable-weight outline + pimento)
+function oliveBody(rx, ry) {
+  const c = uid();
+  const n = v => v.toFixed(1);
+  return `
+    <defs><clipPath id="${c}"><ellipse cx="0" cy="0" rx="${rx}" ry="${ry}"/></clipPath></defs>
+    <ellipse cx="0" cy="0" rx="${rx}" ry="${ry}" fill="${SC.olive}"/>
+    <g clip-path="url(#${c})">
+      <ellipse cx="${n(-rx*0.3)}" cy="${n(-ry*0.34)}" rx="${n(rx*0.6)}" ry="${n(ry*0.48)}" fill="${SC.oliveHi}"/>
+      <ellipse cx="${n(rx*0.42)}" cy="${n(ry*0.46)}" rx="${n(rx*0.72)}" ry="${n(ry*0.64)}" fill="${SC.oliveSh}" opacity="0.6"/>
+    </g>
+    <ellipse cx="0" cy="0" rx="${rx}" ry="${ry}" fill="none" stroke="${SC.ink}" stroke-width="3.5"/>
+    <path d="M ${n(rx*0.8)} ${n(-ry*0.58)} A ${rx} ${ry} 0 0 1 ${n(rx*0.16)} ${n(ry*0.98)}" fill="none" stroke="${SC.ink}" stroke-width="5.5" stroke-linecap="round"/>
+    <ellipse cx="${n(rx*0.05)}" cy="${n(-ry*0.05)}" rx="${n(rx*0.34)}" ry="${n(ry*0.28)}" fill="${SC.red}" stroke="${SC.ink}" stroke-width="2"/>
+    <ellipse cx="${n(-rx*0.02)}" cy="${n(-ry*0.12)}" rx="${n(rx*0.16)}" ry="${n(ry*0.12)}" fill="${SC.redHi}"/>
+  `;
+}
+function olivePick(cx, cy, ang) {
+  return `<g transform="translate(${cx} ${cy}) rotate(${ang})">
+    <line x1="4" y1="-2" x2="66" y2="-8" stroke="${SC.ink}" stroke-width="4" stroke-linecap="round"/>
+    ${oliveBody(27, 33)}
+  </g>`;
+}
+function smallOlive(cx, cy, s) {
+  return `<g transform="translate(${cx} ${cy}) scale(${s})">${oliveBody(27, 33)}</g>`;
+}
+function martini(cx, cy, s) {
+  const c = uid();
+  return `<g transform="translate(${cx} ${cy}) scale(${s})">
+    <path d="M -50 -62 L 0 4 L 50 -62 Z" fill="${SC.tang}"/>
+    <defs><clipPath id="${c}"><path d="M -50 -62 L 0 4 L 50 -62 Z"/></clipPath></defs>
+    <g clip-path="url(#${c})">
+      <path d="M -46 -60 L -6 -16 L -30 -60 Z" fill="${SC.tangHi}"/>
+      <ellipse cx="20" cy="-38" rx="34" ry="27" fill="${SC.tangSh}" opacity="0.55"/>
+    </g>
+    <ellipse cx="0" cy="-62" rx="50" ry="9" fill="${SC.tang}"/>
+    <ellipse cx="-14" cy="-63" rx="22" ry="4.5" fill="${SC.tangHi}"/>
+    <path d="M -58 -70 L 0 8 L 58 -70" fill="none" stroke="${SC.ink}" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M 0 8 L 58 -70" fill="none" stroke="${SC.ink}" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="0" cy="-70" rx="58" ry="13" fill="none" stroke="${SC.ink}" stroke-width="4"/>
+    <line x1="0" y1="8" x2="0" y2="58" stroke="${SC.ink}" stroke-width="4.5"/>
+    <line x1="2" y1="22" x2="2" y2="56" stroke="${SC.ink}" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="0" cy="62" rx="30" ry="7" fill="none" stroke="${SC.ink}" stroke-width="4.5"/>
+    <line x1="16" y1="-64" x2="42" y2="-106" stroke="${SC.ink}" stroke-width="4.5" stroke-linecap="round"/>
+    <g transform="translate(-6 -26) scale(0.34)">${oliveBody(27, 33)}</g>
+  </g>`;
+}
+function citrusRound(cx, cy, r) {
+  const c = uid();
+  let seg = '';
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5;
+    seg += `<line x1="0" y1="0" x2="${(r * Math.cos(a)).toFixed(1)}" y2="${(r * Math.sin(a)).toFixed(1)}" stroke="${SC.tang}" stroke-width="2.5"/>`;
+  }
+  return `<g transform="translate(${cx} ${cy})">
+    <circle r="${r + 7}" fill="${SC.cream}"/>
+    <circle r="${r}" fill="${SC.coral}"/>
+    <defs><clipPath id="${c}"><circle r="${r}"/></clipPath></defs>
+    <g clip-path="url(#${c})">
+      <ellipse cx="${(-r*0.32).toFixed(1)}" cy="${(-r*0.32).toFixed(1)}" rx="${(r*0.6).toFixed(1)}" ry="${(r*0.5).toFixed(1)}" fill="${SC.coralHi}"/>
+      <ellipse cx="${(r*0.4).toFixed(1)}" cy="${(r*0.42).toFixed(1)}" rx="${(r*0.72).toFixed(1)}" ry="${(r*0.62).toFixed(1)}" fill="${SC.coralSh}" opacity="0.5"/>
+      ${seg}
+    </g>
+    <circle r="3.5" fill="${SC.ink}"/>
+    <circle r="${r}" fill="none" stroke="${SC.ink}" stroke-width="3"/>
+    <circle r="${r + 7}" fill="none" stroke="${SC.ink}" stroke-width="4"/>
+    <path d="M ${((r+7)*0.7).toFixed(1)} ${(-(r+7)*0.5).toFixed(1)} A ${r + 7} ${r + 7} 0 0 1 ${((r+7)*0.2).toFixed(1)} ${((r+7)*0.97).toFixed(1)}" fill="none" stroke="${SC.ink}" stroke-width="6" stroke-linecap="round"/>
+  </g>`;
+}
+function chili(cx, cy, ang, s = 1) {
+  const c = uid();
+  const body = "M -12 -22 C -25 -7 -23 17 -12 31 C -6 40 1 47 6 46 C 13 37 21 14 20 -10 C 19 -25 8 -31 -12 -22 Z";
+  return `<g transform="translate(${cx} ${cy}) rotate(${ang}) scale(${s})">
+    <path d="${body}" fill="${SC.coral}"/>
+    <defs><clipPath id="${c}"><path d="${body}"/></clipPath></defs>
+    <g clip-path="url(#${c})">
+      <path d="M -17 -18 C -23 2 -19 22 -9 34 L -22 34 L -24 -8 Z" fill="${SC.coralHi}"/>
+      <ellipse cx="12" cy="16" rx="16" ry="27" fill="${SC.coralSh}" opacity="0.55"/>
+      <path d="M -15 -9 C -19 6 -15 22 -7 31" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+    </g>
+    <path d="${body}" fill="none" stroke="${SC.ink}" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M 20 -10 C 21 14 13 37 6 46" fill="none" stroke="${SC.ink}" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M -5 -23 C 3 -30 12 -30 17 -24 C 11 -17 -1 -17 -5 -23 Z" fill="${SC.lime}" stroke="${SC.ink}" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M -3 -24 C 3 -28 9 -28 13 -25" fill="none" stroke="${SC.limeHi}" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 4 -25 C 7 -40 17 -48 27 -45" fill="none" stroke="${SC.limeSh}" stroke-width="8.5" stroke-linecap="round"/>
+    <path d="M 4 -25 C 7 -40 17 -48 27 -45" fill="none" stroke="${SC.lime}" stroke-width="5" stroke-linecap="round"/>
+  </g>`;
+}
+
+// wide flowing ribbon ray (fabric/flame fold) — one S-curve band, tapered, rounded tip
+function ribbonRay(scx, scy, A, ri, ro, swirlOuter, bend, hwIn, hwOut, fill) {
+  const P = (ang, rad) => [scx + rad * Math.cos(ang), scy + rad * Math.sin(ang)];
+  const norm = (ang) => [-Math.sin(ang), Math.cos(ang)];
+  const off = (pt, n, h) => [pt[0] + n[0] * h, pt[1] + n[1] * h];
+  const f = (p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+  const a0 = A, a1 = A - bend, a2 = A + swirlOuter + bend, a3 = A + swirlOuter;
+  const r1 = ri + (ro - ri) * 0.35, r2 = ri + (ro - ri) * 0.7;
+  const c0 = P(a0, ri), c1 = P(a1, r1), c2 = P(a2, r2), c3 = P(a3, ro);
+  const n0 = norm(a0), n1 = norm(a1), n2 = norm(a2), n3 = norm(a3);
+  const hw = t => hwIn + (hwOut - hwIn) * t;
+  const L0 = off(c0, n0, hw(0)), L1 = off(c1, n1, hw(0.35)), L2 = off(c2, n2, hw(0.7)), L3 = off(c3, n3, hw(1));
+  const R0 = off(c0, n0, -hw(0)), R1 = off(c1, n1, -hw(0.35)), R2 = off(c2, n2, -hw(0.7)), R3 = off(c3, n3, -hw(1));
+  const cap = P(a3, ro + hwOut * 0.9);
+  const inner = P(a0, ri - hwIn * 0.55);
+  return `<path d="M ${f(L0)} C ${f(L1)} ${f(L2)} ${f(L3)} Q ${f(cap)} ${f(R3)} C ${f(R2)} ${f(R1)} ${f(R0)} Q ${f(inner)} ${f(L0)} Z" fill="${fill}"/>`;
+}
+
+// small suit pip (heart / diamond / spade / club) centered at origin
+function suitPip(kind, col) {
+  if (kind === 'H') return `<path d="M0 6 C -6 0 -6.5 -6 -3 -6 C -1 -6 0 -4.2 0 -3 C 0 -4.2 1 -6 3 -6 C 6.5 -6 6 0 0 6 Z" fill="${col}"/>`;
+  if (kind === 'D') return `<path d="M0 -7.5 L6 0 L0 7.5 L-6 0 Z" fill="${col}"/>`;
+  if (kind === 'S') return `<path d="M0 -7.5 C 0 -7.5 -6.6 -1 -6.6 2.6 C -6.6 4.7 -4.5 5.7 -2.4 4.4 C -2.7 6.2 -3.6 6.8 -4.7 7.3 L 4.7 7.3 C 3.6 6.8 2.7 6.2 2.4 4.4 C 4.5 5.7 6.6 4.7 6.6 2.6 C 6.6 -1 0 -7.5 0 -7.5 Z" fill="${col}"/>`;
+  return `<g fill="${col}"><circle cx="0" cy="-3.4" r="3.4"/><circle cx="-3.6" cy="1.5" r="3.4"/><circle cx="3.6" cy="1.5" r="3.4"/><path d="M-1.7 3 L1.7 3 L2.7 8 L-2.7 8 Z"/></g>`;
+}
+
+// fanned deck of playing cards (the splash hero) — cream cards, inked variable-weight edge, suit pips
+function fannedDeck(cx, cy) {
+  const angs = [-30, -15, 0, 15, 30];
+  const suits = ['S', 'D', 'H', 'C', 'S'];
+  const pivotY = cy + 134;
+  let out = `<ellipse cx="${cx}" cy="${cy + 150}" rx="158" ry="30" fill="#000000" opacity="0.12"/>`;
+  angs.forEach((a, i) => {
+    const s = suits[i];
+    const col = (s === 'H' || s === 'D') ? SC.coral : SC.ink;
+    const colHi = (s === 'H' || s === 'D') ? SC.coralHi : '#4A4A4A';
+    out += `<g transform="rotate(${a} ${cx} ${pivotY})"><g transform="translate(${cx} ${cy})">
+      <rect x="-50" y="-72" width="100" height="144" rx="13" fill="${SC.cream}"/>
+      <rect x="-50" y="-72" width="100" height="144" rx="13" fill="none" stroke="${SC.ink}" stroke-width="3.5"/>
+      <path d="M 50 -55 L 50 59 A 13 13 0 0 1 37 72 L 18 72" fill="none" stroke="${SC.ink}" stroke-width="6" stroke-linecap="round"/>
+      <g transform="translate(-35 -53) scale(0.9)">${suitPip(s, col)}</g>
+      <g transform="translate(35 53) rotate(180) scale(0.9)">${suitPip(s, col)}</g>
+      <g transform="translate(-4 -5) scale(3.1)">${suitPip(s, colHi)}</g>
+      <g transform="scale(3)">${suitPip(s, col)}</g>
+    </g></g>`;
+  });
+  return out;
+}
+
+function buildSplash() {
+  const P = [];
+  // No background rect — the global textured #FFC72C background shows through.
+
+  // HERO: fanned deck of cards (replaces the sun) — sets the "deck of cards" tone
+  P.push(fannedDeck(310, 190));
+
+  // curated cocktail accents around the edges (kept clear of the centered text column)
+  P.push(martini(556, 250, 0.72));
+  P.push(olivePick(80, 258, -18));
+  P.push(citrusRound(38, 500, 50));
+  P.push(martini(556, 606, 0.72));
+  P.push(chili(60, 636, -14, 0.7));
+  P.push(sparkle(566, 372, 11, SC.ink));
+  P.push(sparkle(70, 386, 10, SC.coral));
+  P.push(sparkle(560, 726, 10, SC.ink));
+  P.push(limeStar(150, 700, 12));
+
+  // ---- wordmark (Bagel Fat One bubble): NEVER (coral + black shadow), BORED (black + coral shadow) ----
+  const wm = `font-family:'Bagel Fat One', system-ui, sans-serif; font-weight:400; text-anchor:middle;`;
+  P.push(`<text x="317" y="455" style="${wm}" font-size="128" letter-spacing="-1" fill="${SC.ink}">NEVER</text>`);
+  P.push(`<text x="310" y="448" style="${wm}" font-size="128" letter-spacing="-1" fill="${SC.coral}">NEVER</text>`);
+  P.push(`<text x="317" y="585" style="${wm}" font-size="136" letter-spacing="-1" fill="${SC.coral}">BORED</text>`);
+  P.push(`<text x="310" y="578" style="${wm}" font-size="136" letter-spacing="-1" fill="${SC.ink}">BORED</text>`);
+
+  // ---- two small chili peppers ("always a little spicy") between wordmark & tagline ----
+  P.push(chili(286, 623, -26, 0.8));
+  P.push(chili(340, 619, 24, 0.8));
+
+  // ---- three-line tagline (Special Elite) ----
+  const tg = `font-family:'Special Elite', monospace; text-anchor:middle; letter-spacing:0.5px;`;
+  P.push(`<text x="310" y="677" style="${tg}" font-size="22" fill="${SC.ink}">Always curious.</text>`);
+  P.push(`<text x="310" y="705" style="${tg}" font-size="22" fill="${SC.ink}">Always laughing.</text>`);
+  P.push(`<text x="310" y="733" style="${tg}" font-size="22" fill="${SC.ink}">Always a little spicy.</text>`);
+
+  // ---- PLAY button ----
+  P.push(`<g id="playBtn">
+    <rect x="166" y="775" width="288" height="76" rx="22" fill="${SC.ink}"/>
+    <rect x="160" y="768" width="288" height="76" rx="22" fill="${SC.coral}" stroke="${SC.ink}" stroke-width="5"/>
+    <g stroke="${SC.cream}" stroke-width="4" stroke-linecap="round">
+      <line x1="196" y1="806" x2="214" y2="806"/>
+      <line x1="200" y1="795" x2="214" y2="800"/>
+      <line x1="200" y1="817" x2="214" y2="812"/>
+      <line x1="410" y1="806" x2="392" y2="806"/>
+      <line x1="406" y1="795" x2="392" y2="800"/>
+      <line x1="406" y1="817" x2="392" y2="812"/>
+    </g>
+    <text x="311" y="822" style="font-family:'Anton', system-ui, sans-serif; text-anchor:middle; letter-spacing:3px;" font-size="42" fill="${SC.cream}">PLAY</text>
+  </g>`);
+
+  document.getElementById('splash').innerHTML = P.join('');
+}
+
+// picker mini-card suit icons (coral heart / black spade — same set as the question card)
+document.getElementById('suitTruth').innerHTML = HEART('#F2542D');
+document.getElementById('suitDare').innerHTML = SPADE('#1A1A1A');
+
+buildSplash();
+document.getElementById('playBtn').addEventListener('click', spin);
+buildBackground();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((err) => {
+      console.log('SW registration failed:', err);
+    });
+  });
+}
+</script>
+</body>
+</html>
