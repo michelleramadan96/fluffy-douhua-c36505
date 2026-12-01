@@ -1,4 +1,4 @@
-const CACHE_NAME = 'never-bored-v1';
+const CACHE_NAME = 'never-bored-v2';
 
 // App shell — everything the game needs to run is in this one HTML file,
 // plus the manifest and icons.
